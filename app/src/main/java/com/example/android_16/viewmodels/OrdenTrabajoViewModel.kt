@@ -10,6 +10,7 @@ import com.example.android_16.data.repository.SesionExpiradaException
 import com.example.android_16.model.CurrentWeather
 import com.example.android_16.model.OrdenTrabajo
 import com.example.android_16.model.OrdenTrabajoRequest
+import com.example.android_16.model.Perfil
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,8 @@ data class OrdenUiState(
     val isLoading: Boolean = false,
     val isSyncing: Boolean = false,
     val ordenSeleccionada: OrdenTrabajo? = null,
+    val tecnicos: List<Perfil> = emptyList(),
+    val cargandoTecnicos: Boolean = false,
     val climaActual: CurrentWeather? = null,
     val cargandoClima: Boolean = false,
     val mensaje: String? = null,
@@ -105,6 +108,34 @@ class OrdenTrabajoViewModel(application: Application) : AndroidViewModel(applica
                 }
             } finally {
                 _uiState.update { it.copy(isSyncing = false) }
+            }
+        }
+    }
+
+    fun cargarTecnicos() {
+        if (_uiState.value.cargandoTecnicos) return
+        _uiState.update { it.copy(cargandoTecnicos = true) }
+
+        viewModelScope.launch {
+            try {
+                val result = repository.obtenerTecnicos()
+                result.fold(
+                    onSuccess = { lista ->
+                        _uiState.update {
+                            it.copy(
+                                tecnicos = lista,
+                                cargandoTecnicos = false
+                            )
+                        }
+                    },
+                    onFailure = { e ->
+                        _uiState.update { it.copy(cargandoTecnicos = false) }
+                        manejarFallo(e, "No se pudieron cargar los técnicos")
+                    }
+                )
+            } catch (e: Exception) {
+                _uiState.update { it.copy(cargandoTecnicos = false) }
+                manejarFallo(e, "No se pudieron cargar los técnicos")
             }
         }
     }
@@ -212,6 +243,48 @@ class OrdenTrabajoViewModel(application: Application) : AndroidViewModel(applica
 
             if (creadaConExito) {
                 onSuccess()
+            }
+        }
+    }
+
+    fun reasignarTecnico(
+        ordenId: String,
+        nuevoTecnicoId: String?,
+        nuevoTecnicoNombre: String
+    ) {
+        if (_uiState.value.isLoading) return
+        _uiState.update { it.copy(isLoading = true, error = null) }
+
+        viewModelScope.launch {
+            try {
+                val nombreLimpio = if (nuevoTecnicoId == null) "" else nuevoTecnicoNombre.trim()
+                val result = repository.actualizarOrden(
+                    id = ordenId,
+                    cambios = mapOf(
+                        "tecnico_id" to nuevoTecnicoId,
+                        "tecnico_nombre" to nombreLimpio
+                    )
+                )
+                result.fold(
+                    onSuccess = { actualizada ->
+                        val textoMensaje = if (actualizada.tecnicoNombre.isNotBlank()) {
+                            "Orden reasignada a ${actualizada.tecnicoNombre}"
+                        } else {
+                            "Técnico desasignado de la orden"
+                        }
+                        _uiState.update {
+                            it.copy(
+                                ordenSeleccionada = actualizada,
+                                mensaje = textoMensaje
+                            )
+                        }
+                    },
+                    onFailure = { e ->
+                        manejarFallo(e, "Error al reasignar técnico")
+                    }
+                )
+            } finally {
+                _uiState.update { it.copy(isLoading = false) }
             }
         }
     }

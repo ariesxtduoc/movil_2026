@@ -3,10 +3,10 @@ package com.example.android_16.model
 import com.google.gson.annotations.SerializedName
 
 enum class RolUsuario(val clave: String, val etiqueta: String) {
-    ADMIN("admin", "Administrador"),
-    SUPERVISOR("supervisor", "Supervisor"),
-    TECNICO("tecnico", "Técnico"),
-    CLIENTE("cliente", "Cliente");
+    ADMINISTRADOR("ADMINISTRADOR", "Administrador"),
+    SUPERVISOR("SUPERVISOR", "Supervisor"),
+    TECNICO("TECNICO", "Técnico"),
+    CLIENTE("CLIENTE", "Cliente");
 
     companion object {
         fun fromClave(rol: String?): RolUsuario {
@@ -17,7 +17,7 @@ enum class RolUsuario(val clave: String, val etiqueta: String) {
 
 data class Perfil(
     @SerializedName("id") val id: String = "",
-    @SerializedName("email") val email: String = "",
+    @SerializedName("correo") val email: String = "",
     @SerializedName("nombre") val nombre: String = "",
     @SerializedName("rol") val rol: String = RolUsuario.TECNICO.clave
 ) {
@@ -25,11 +25,11 @@ data class Perfil(
         get() = RolUsuario.fromClave(rol)
 
     val esOperativo: Boolean
-        get() = rolEnum in listOf(RolUsuario.ADMIN, RolUsuario.SUPERVISOR, RolUsuario.TECNICO)
+        get() = rolEnum in listOf(RolUsuario.ADMINISTRADOR, RolUsuario.SUPERVISOR, RolUsuario.TECNICO)
 
     val puedeEliminarOrdenes: Boolean
-        get() = rolEnum == RolUsuario.ADMIN
+        get() = rolEnum == RolUsuario.ADMINISTRADOR
 
     val puedeFirmarOrdenes: Boolean
-        get() = rolEnum == RolUsuario.CLIENTE || rolEnum == RolUsuario.ADMIN
+        get() = rolEnum == RolUsuario.CLIENTE || rolEnum == RolUsuario.ADMINISTRADOR
 }

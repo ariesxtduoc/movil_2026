@@ -383,9 +383,9 @@ fun LoginScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 FilterChip(
-                                    selected = rolSeleccionado == RolUsuario.ADMIN.clave,
-                                    onClick = { rolSeleccionado = RolUsuario.ADMIN.clave },
-                                    label = { Text(RolUsuario.ADMIN.etiqueta) },
+                                    selected = rolSeleccionado == RolUsuario.ADMINISTRADOR.clave,
+                                    onClick = { rolSeleccionado = RolUsuario.ADMINISTRADOR.clave },
+                                    label = { Text(RolUsuario.ADMINISTRADOR.etiqueta) },
                                     modifier = Modifier.weight(1f)
                                 )
                                 FilterChip(

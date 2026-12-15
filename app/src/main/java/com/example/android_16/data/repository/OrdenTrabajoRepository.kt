@@ -10,6 +10,8 @@ import com.example.android_16.data.remote.SupabaseConfig
 import com.example.android_16.model.CurrentWeather
 import com.example.android_16.model.OrdenTrabajo
 import com.example.android_16.model.OrdenTrabajoRequest
+import com.example.android_16.model.Perfil
+import com.example.android_16.model.RolUsuario
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -69,6 +71,25 @@ class OrdenTrabajoRepository(
 
     suspend fun obtenerOrdenLocal(id: String): OrdenTrabajo? = withContext(Dispatchers.IO) {
         dao.obtenerPorId(id)?.toModel()
+    }
+
+    suspend fun obtenerTecnicos(): Result<List<Perfil>> = withContext(Dispatchers.IO) {
+        try {
+            val response = supabaseApi.obtenerPerfil(
+                bearerToken = obtenerBearer(),
+                idFilter = "not.is.null"
+            )
+            if (response.isSuccessful) {
+                val tecnicos = response.body()
+                    .orEmpty()
+                    .filter { it.rol.equals(RolUsuario.TECNICO.clave, ignoreCase = true) }
+                Result.success(tecnicos)
+            } else {
+                Result.failure(manejarErrorHttp(response, "cargar técnicos"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("No se pudo cargar la lista de técnicos: ${e.localizedMessage}"))
+        }
     }
 
     suspend fun sincronizarOrdenes(): Result<Unit> = withContext(Dispatchers.IO) {

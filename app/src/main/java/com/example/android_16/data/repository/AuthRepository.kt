@@ -82,8 +82,15 @@ class AuthRepository(
             val perfilGuardado = if (crearResponse.isSuccessful) {
                 crearResponse.body()?.firstOrNull() ?: nuevoPerfil
             } else {
-                api.obtenerPerfil(bearerToken = bearer, idFilter = "eq.$userId")
-                    .body()?.firstOrNull() ?: nuevoPerfil
+                val existente = api.obtenerPerfil(bearerToken = bearer, idFilter = "eq.$userId")
+                    .body()?.firstOrNull()
+                if (existente != null) {
+                    existente
+                } else {
+                    return@withContext Result.failure(
+                        Exception("Cuenta creada, pero no se pudo guardar el perfil en BD (${crearResponse.code()})")
+                    )
+                }
             }
 
             sessionManager.guardarSesion(token, perfilGuardado)

@@ -1,5 +1,6 @@
 package com.example.android_16.data.remote
 
+import com.google.gson.GsonBuilder
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -10,6 +11,10 @@ import java.util.concurrent.TimeUnit
 object RetrofitClient {
 
     private const val WEATHER_BASE_URL = "https://api.open-meteo.com/"
+
+    private val gson = GsonBuilder()
+        .serializeNulls()
+        .create()
 
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
         level = HttpLoggingInterceptor.Level.BODY
@@ -45,7 +50,7 @@ object RetrofitClient {
         Retrofit.Builder()
             .baseUrl(SupabaseConfig.SUPABASE_URL)
             .client(supabaseHttpClient)
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(gson))
             .build()
             .create(SupabaseApiService::class.java)
     }
@@ -54,7 +59,7 @@ object RetrofitClient {
         Retrofit.Builder()
             .baseUrl(WEATHER_BASE_URL)
             .client(weatherHttpClient)
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(gson))
             .build()
             .create(WeatherApiService::class.java)
     }

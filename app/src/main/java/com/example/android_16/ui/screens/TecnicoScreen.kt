@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.dp
 import com.example.android_16.model.OrdenTrabajo
 import com.example.android_16.model.Perfil
 import com.example.android_16.model.RolUsuario
+import com.example.android_16.model.UsuarioSistema
+import com.example.android_16.model.aUsuarioSistema
 import com.example.android_16.viewmodel.AuthViewModel
 import com.example.android_16.viewmodel.OrdenTrabajoViewModel
 
@@ -89,16 +91,15 @@ fun TecnicoScreen(
     val authState by authViewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val usuario = remember(perfil) { perfil?.aUsuarioSistema() }
+
     val filtros = listOf("Todas", "Pendiente", "En Proceso", "Completada")
     var filtroActivo by remember { mutableStateOf("Todas") }
+    var soloMisOrdenes by remember { mutableStateOf(true) }
     var mostrarEditarPerfil by remember { mutableStateOf(false) }
 
-    val rolActual = perfil?.rolEnum ?: RolUsuario.TECNICO
-    val tituloPanel = when (rolActual) {
-        RolUsuario.ADMIN -> "Panel Administrador"
-        RolUsuario.SUPERVISOR -> "Panel Supervisor"
-        else -> "Panel Técnico"
-    }
+    val tituloPanel = usuario?.tituloPanel() ?: "Panel Técnico"
+    val rolEtiqueta = usuario?.rol?.etiqueta ?: RolUsuario.TECNICO.etiqueta
 
     LaunchedEffect(Unit) {
         ordenViewModel.sincronizarOrdenes()
@@ -135,9 +136,11 @@ fun TecnicoScreen(
         )
     }
 
-    val ordenesFiltradas = remember(ordenes, filtroActivo) {
-        if (filtroActivo == "Todas") ordenes
-        else ordenes.filter { it.estado.equals(filtroActivo, ignoreCase = true) }
+    val ordenesFiltradas = remember(ordenes, filtroActivo, soloMisOrdenes, usuario) {
+        val aplicarPropias = if (usuario is UsuarioSistema.Tecnico) true else soloMisOrdenes
+        val visibles = usuario?.filtrarOrdenesVisibles(ordenes, aplicarPropias) ?: ordenes
+        if (filtroActivo == "Todas") visibles
+        else visibles.filter { it.estado.equals(filtroActivo, ignoreCase = true) }
     }
 
     Scaffold(
@@ -148,7 +151,7 @@ fun TecnicoScreen(
                     Column {
                         Text(tituloPanel, fontWeight = FontWeight.Bold)
                         Text(
-                            text = "${perfil?.nombre?.ifBlank { perfil.email } ?: "Usuario"} · ${rolActual.etiqueta}",
+                            text = "${perfil?.nombre?.ifBlank { perfil.email } ?: "Usuario"} · $rolEtiqueta",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -168,8 +171,10 @@ fun TecnicoScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onNuevaOrden) {
-                Icon(Icons.Default.Add, contentDescription = "Nueva Orden")
+            if (usuario?.puedeCrearOrden() != false) {
+                FloatingActionButton(onClick = onNuevaOrden) {
+                    Icon(Icons.Default.Add, contentDescription = "Nueva Orden")
+                }
             }
         }
     ) { innerPadding ->
@@ -182,10 +187,36 @@ fun TecnicoScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
+            if (usuario != null) {
+                Text(
+                    text = usuario.descripcionPermisos(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+
+            if (usuario?.puedeVerMetricas() == true) {
+                MetricasResumenCard(
+                    ordenes = ordenes,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
+
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (usuario is UsuarioSistema.Tecnico) {
+                    item {
+                        FilterChip(
+                            selected = soloMisOrdenes,
+                            onClick = { soloMisOrdenes = !soloMisOrdenes },
+                            label = { Text("Mis órdenes") }
+                        )
+                    }
+                }
+
                 items(filtros) { estado ->
                     FilterChip(
                         selected = filtroActivo == estado,
@@ -206,7 +237,7 @@ fun TecnicoScreen(
                         text = if (ordenes.isEmpty()) {
                             "No hay órdenes registradas. Presiona + para crear la primera."
                         } else {
-                            "No hay órdenes en estado \"$filtroActivo\"."
+                            "No hay órdenes para el filtro seleccionado."
                         },
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -230,6 +261,66 @@ fun TecnicoScreen(
 }
 
 @Composable
+private fun MetricasResumenCard(
+    ordenes: List<OrdenTrabajo>,
+    modifier: Modifier = Modifier
+) {
+    val total = ordenes.size
+    val pendientes = ordenes.count { it.estado.equals("Pendiente", ignoreCase = true) }
+    val enProceso = ordenes.count { it.estado.equals("En Proceso", ignoreCase = true) }
+    val completadas = ordenes.count { it.estado.equals("Completada", ignoreCase = true) }
+    val firmadas = ordenes.count { it.firmadoCliente }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Resumen Operativo",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                MetricaItem("Total", total)
+                MetricaItem("Pend.", pendientes)
+                MetricaItem("Proceso", enProceso)
+                MetricaItem("Listas", completadas)
+                MetricaItem("Firmadas", firmadas)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricaItem(etiqueta: String, valor: Int) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = valor.toString(),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSecondaryContainer
+        )
+        Text(
+            text = etiqueta,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer
+        )
+    }
+}
+
+@Composable
 fun EditarPerfilDialog(
     perfil: Perfil,
     authViewModel: AuthViewModel,
@@ -238,7 +329,6 @@ fun EditarPerfilDialog(
 ) {
     val authState by authViewModel.uiState.collectAsState()
     var nombre by remember { mutableStateOf(perfil.nombre) }
-    var rolSeleccionado by remember { mutableStateOf(perfil.rolEnum.clave) }
     var nuevaPassword by remember { mutableStateOf("") }
     var mostrarPassword by remember { mutableStateOf(false) }
 
@@ -321,47 +411,6 @@ fun EditarPerfilDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-
-                Text(
-                    text = "Rol asignado:",
-                    style = MaterialTheme.typography.labelLarge
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = rolSeleccionado == RolUsuario.ADMIN.clave,
-                        onClick = { rolSeleccionado = RolUsuario.ADMIN.clave },
-                        label = { Text(RolUsuario.ADMIN.etiqueta) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilterChip(
-                        selected = rolSeleccionado == RolUsuario.SUPERVISOR.clave,
-                        onClick = { rolSeleccionado = RolUsuario.SUPERVISOR.clave },
-                        label = { Text(RolUsuario.SUPERVISOR.etiqueta) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = rolSeleccionado == RolUsuario.TECNICO.clave,
-                        onClick = { rolSeleccionado = RolUsuario.TECNICO.clave },
-                        label = { Text(RolUsuario.TECNICO.etiqueta) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilterChip(
-                        selected = rolSeleccionado == RolUsuario.CLIENTE.clave,
-                        onClick = { rolSeleccionado = RolUsuario.CLIENTE.clave },
-                        label = { Text(RolUsuario.CLIENTE.etiqueta) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
             }
         },
         confirmButton = {
@@ -369,7 +418,7 @@ fun EditarPerfilDialog(
                 onClick = {
                     authViewModel.actualizarPerfil(
                         nombre = nombre,
-                        rol = rolSeleccionado,
+                        rol = perfil.rolEnum.clave,
                         nuevaPassword = nuevaPassword,
                         onSuccess = onGuardado
                     )

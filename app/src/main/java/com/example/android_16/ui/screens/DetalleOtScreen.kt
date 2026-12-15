@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.AlertDialog
@@ -40,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -64,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.example.android_16.model.Perfil
+import com.example.android_16.model.UsuarioSistema
+import com.example.android_16.model.aUsuarioSistema
 import com.example.android_16.viewmodel.OrdenTrabajoViewModel
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -81,11 +85,18 @@ fun DetalleOTScreen(
     val uiState by ordenViewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val esOperativo = perfil?.esOperativo == true
-    val puedeEliminar = perfil?.puedeEliminarOrdenes == true
-    val puedeFirmar = perfil?.puedeFirmarOrdenes == true
+    val usuario = remember(perfil) { perfil?.aUsuarioSistema() }
+    val puedeReasignarTecnico = usuario is UsuarioSistema.Administrador ||
+            usuario is UsuarioSistema.Supervisor
+    val esOperativo = usuario is UsuarioSistema.Administrador ||
+            usuario is UsuarioSistema.Supervisor ||
+            usuario is UsuarioSistema.Tecnico
+    val puedeCambiarEstado = usuario?.puedeCambiarEstado() ?: false
+    val puedeEliminar = usuario?.puedeEliminarOrden() ?: false
+    val puedeFirmar = usuario?.puedeFirmarConformidad() ?: false
 
     var mostrarDialogoEliminar by remember { mutableStateOf(false) }
+    var mostrarDialogoReasignar by remember { mutableStateOf(false) }
     var fotoUriTemporal by remember { mutableStateOf<Uri?>(null) }
 
     LaunchedEffect(ordenId) {
@@ -160,6 +171,110 @@ fun DetalleOTScreen(
         }
     }
 
+    if (mostrarDialogoReasignar && orden != null) {
+        var tecnicoSeleccionadoId by remember(orden.tecnicoId, orden.tecnicoNombre) {
+            mutableStateOf(orden.tecnicoId)
+        }
+        var tecnicoSeleccionadoNombre by remember(orden.tecnicoId, orden.tecnicoNombre) {
+            mutableStateOf(orden.tecnicoNombre)
+        }
+
+        AlertDialog(
+            onDismissRequest = { mostrarDialogoReasignar = false },
+            title = { Text("Reasignar técnico") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Selecciona el técnico responsable para ${orden.codigo}:",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = tecnicoSeleccionadoId == null && tecnicoSeleccionadoNombre.isBlank(),
+                            onClick = {
+                                tecnicoSeleccionadoId = null
+                                tecnicoSeleccionadoNombre = ""
+                            }
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("No asignado")
+                    }
+
+                    if (uiState.cargandoTecnicos) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text("Cargando técnicos...", style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else if (uiState.tecnicos.isEmpty()) {
+                        Text(
+                            text = "No hay perfiles con rol TECNICO registrados.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        uiState.tecnicos.forEach { tecnico ->
+                            val nombreMostrar = tecnico.nombre.ifBlank { tecnico.email }
+                            val estaSeleccionado = tecnicoSeleccionadoId == tecnico.id ||
+                                    (tecnicoSeleccionadoId == null &&
+                                            tecnicoSeleccionadoNombre.isNotBlank() &&
+                                            tecnicoSeleccionadoNombre.equals(nombreMostrar, ignoreCase = true))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = estaSeleccionado,
+                                    onClick = {
+                                        tecnicoSeleccionadoId = tecnico.id
+                                        tecnicoSeleccionadoNombre = nombreMostrar
+                                    }
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Column {
+                                    Text(nombreMostrar, style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = tecnico.email,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        mostrarDialogoReasignar = false
+                        ordenViewModel.reasignarTecnico(
+                            ordenId = orden.id,
+                            nuevoTecnicoId = tecnicoSeleccionadoId,
+                            nuevoTecnicoNombre = tecnicoSeleccionadoNombre
+                        )
+                    },
+                    enabled = !uiState.isLoading
+                ) {
+                    Text("Guardar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { mostrarDialogoReasignar = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
     if (mostrarDialogoEliminar && orden != null) {
         AlertDialog(
             onDismissRequest = { mostrarDialogoEliminar = false },
@@ -187,7 +302,18 @@ fun DetalleOTScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(orden?.codigo ?: "Detalle de Orden", fontWeight = FontWeight.Bold) },
+                title = {
+                    Column {
+                        Text(orden?.codigo ?: "Detalle de Orden", fontWeight = FontWeight.Bold)
+                        if (usuario != null) {
+                            Text(
+                                text = "${usuario.rol.etiqueta} · ${usuario.descripcionPermisos()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onVolver) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
@@ -255,6 +381,20 @@ fun DetalleOTScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (puedeReasignarTecnico) {
+                        OutlinedButton(
+                            onClick = {
+                                ordenViewModel.cargarTecnicos()
+                                mostrarDialogoReasignar = true
+                            },
+                            enabled = !uiState.isLoading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Engineering, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Cambiar técnico")
+                        }
+                    }
                     if (orden.descripcion.isNotBlank()) {
                         Text(
                             text = orden.descripcion,
@@ -277,14 +417,14 @@ fun DetalleOTScreen(
                 }
             }
 
-            if (esOperativo) {
+            if (puedeCambiarEstado) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Estado de la Orden (${perfil?.rolEnum?.etiqueta ?: "Operativo"})",
+                            text = "Estado de la Orden (${usuario?.rol?.etiqueta ?: "Operativo"})",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
